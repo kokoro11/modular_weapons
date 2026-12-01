@@ -26,11 +26,11 @@
 <text name="_mw_text_choice_modify_weapon" language="ru">Модифицировать обычное оружие.</text>
 
 <text name="_mw_text_event_modify_weapon">Which weapon would you like to modify?
-[WARNING: Due to technical issues, installed modules cannot be saved to the save file]</text>
-<text name="_mw_text_event_modify_weapon" language="zh-Hans">你想配置哪件武器？
-[警告：由于技术性问题，武器已安装的模块无法被存档]</text>
+[WARNING: Due to technical issues, installed modules cannot be saved to the save file unless you install Lightweight Lua.]</text>
+<text name="_mw_text_event_modify_weapon" language="zh-Hans">你想修改哪把武器？
+[警告：由于技术问题，除非安装了 Lightweight Lua，否则已安装的模块无法保存到存档文件中。]</text>
 <text name="_mw_text_event_modify_weapon" language="ru">Какое орудие вы хотите модифицировать?
-[ВНИМАНИЕ: из-за технических проблем, установленные модули невозможно сохранить в файле сохранения. Снимите модуль перед выходом из игры, если хотите, чтобы он у вас остался]</text>
+[ВНИМАНИЕ: из-за технических проблем, установленные модули невозможно сохранить в файле сохранения. Снимите модуль перед выходом из игры, если хотите, чтобы он у вас остался если только вы не установите Lightweight Lua.]</text>
 
 <text name="_mw_text_event_modify_weapon_slot">What would you like to do?</text>
 <text name="_mw_text_event_modify_weapon_slot" language="zh-Hans">你想做什么？</text>
