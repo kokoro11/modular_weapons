@@ -6,11 +6,13 @@
 -- 4 = BombProjectile
 -- 5 = BeamWeapon
 -- 6 = PDSFire
-
 local min = math.min
 local max = math.max
 local Global = Hyperspace.Global.GetInstance()
 local GetShipManager = Global.GetShipManager
+
+--TODO give you the module back when you lose the weapon if they're still on there.
+--TODO forgemaster integration where modules combine if possible
 
 local addDamage = mods.modularWeapons.addDamage
 local totalShots = mods.modularWeapons.totalShots
@@ -61,6 +63,115 @@ local MODULES_ATTRIBUTE = {
     'power',
     'charge',
 }
+
+
+--#region LWL Persistance
+--[[
+Persist weapon mods across save/load.  Requires lightweight_lua.
+We can't uniquely idenfity same named guns, so apply first to weapons (and drones?) in order of slots, then check inventory.
+
+persisted items #
+    weapon name
+    status
+    attribute
+]]
+local function persistAttachment(weapon, module) end
+local function removeSavedAttachment(weapon, module) end
+local function savePlayerWeapon(weapon) end
+local function attachModule(weapon, module) end
+local function removeModule(weapon, module) end
+
+local lwl = mods.lightweight_lua
+if lwl then
+    local lweb = mods.lightweight_event_broadcaster
+    local PERSIST_KEY = "universal_modularity"
+    local KEY_WEAPON_NAME = "WEAPON_NAME"
+    local KEY_STATUS_MODULE_NAME = "M_STATUS_NAME"
+    local KEY_ATTRIBUTE_MODULE_NAME = "M_ATTRIB_NAME"
+    local mPersistKeys = {strings={KEY_WEAPON_NAME, KEY_STATUS_MODULE_NAME, KEY_ATTRIBUTE_MODULE_NAME}, numbers={}}
+
+    local mNextModificationId = 1 --uuid for modded weapons.  Weapons are not actually unique, so we find them by name.
+    local mPlayerWeaponObjects = {} --Only used at load time to populate modules.
+    local mAttachmentPersistanceInterface = lwl.CreatePlayerVariableInterface(PERSIST_KEY)
+
+    local function updateSavedAttachments(weapon, module, remove)
+        -- print("updateSavedAttachments", weapon.table.modularWeapons.blueprintName, module, remove)
+        local newValue = remove and "" or module
+        local moduleDefinition = MODULES[module]
+        local weaponTable = weapon.table.modularWeapons
+        if not weaponTable.uuid or weaponTable.uuid == 0 then
+            weaponTable.uuid = mNextModificationId
+            mNextModificationId = mNextModificationId + 1
+        end
+
+        mAttachmentPersistanceInterface.setVariableString(weaponTable.uuid, KEY_WEAPON_NAME, weaponTable.blueprintName)
+        if moduleDefinition.type == STATUS_MODULE then
+            -- print("modifying status module", module, weapon, remove, weaponTable.uuid)
+            mAttachmentPersistanceInterface.setVariableString(weaponTable.uuid, KEY_STATUS_MODULE_NAME, newValue)
+        elseif moduleDefinition.type == ATTRIBUTE_MODULE then
+            -- print("modifying attribute module", module, weapon, remove, weaponTable.uuid)
+            mAttachmentPersistanceInterface.setVariableString(weaponTable.uuid, KEY_ATTRIBUTE_MODULE_NAME, newValue)
+        else
+            print("Error: unknown module type", moduleDefinition.type)
+        end
+        
+        -- local uuids = mAttachmentPersistanceInterface.getUuids()
+        -- print("saved, all uuids:", lwl.dumpObject(uuids))
+        -- mAttachmentPersistanceInterface.printSelf(mPersistKeys)
+    end
+
+    persistAttachment = function(weapon, module)
+        updateSavedAttachments(weapon, module, false)
+    end
+    
+    removeSavedAttachment = function(weapon, module)
+        updateSavedAttachments(weapon, module, true)
+    end
+
+    --This will only work once, at the start of the game.  It should never be called after.
+    --This is mostly a hack to work around not being able to get objects in the inventory.
+    local function findWeaponMatch(expectedName, uuid)
+        for _,weapon in ipairs(mPlayerWeaponObjects) do
+            local weaponTable = weapon.table.modularWeapons
+            if (weaponTable.blueprintName == expectedName) and (not weaponTable.uuid) then
+                -- print("Found weapon match for", expectedName)
+                weaponTable.uuid = uuid
+                return weapon
+            end
+        end
+    end
+
+    local function loadAttachment(uuid)
+        --Find the first gun without a uuid that matches the name, Then attach modules and uuid
+        local savedWeaponName = mAttachmentPersistanceInterface.getVariableString(uuid, KEY_WEAPON_NAME)
+        local savedStatusModuleName = mAttachmentPersistanceInterface.getVariableString(uuid, KEY_STATUS_MODULE_NAME)
+        local savedEffectModuleName = mAttachmentPersistanceInterface.getVariableString(uuid, KEY_ATTRIBUTE_MODULE_NAME) --may be empty string
+
+        local matchingWeapon = findWeaponMatch(savedWeaponName, uuid)
+        if matchingWeapon then
+            attachModule(matchingWeapon, savedEffectModuleName)
+            attachModule(matchingWeapon, savedStatusModuleName)
+        end
+        mNextModificationId = math.max(mNextModificationId, uuid + 1)
+    end
+
+    local function loadAttachments()
+        -- mAttachmentPersistanceInterface.printSelf(mPersistKeys)
+        local uuids = mAttachmentPersistanceInterface.getUuids()
+        for _,uuid in ipairs(uuids) do
+            loadAttachment(uuid)
+        end
+    end
+    lweb.registerPlayerVariableInitializationListener(loadAttachments)
+    
+    ---Should only be called when a weapon is created.
+    ---@param weapon Hyperspace.ProjectileFactory
+    savePlayerWeapon = function(weapon)
+        -- print("Saving player weapon", weapon.table.modularWeapons.blueprintName)
+        table.insert(mPlayerWeaponObjects, weapon) --These won't always be around, but will for long enough for us.
+    end
+end
+--#endregion LWL Persistance
 
 ---@param moduleLower string
 ---@param weapon Hyperspace.ProjectileFactory
@@ -171,6 +282,10 @@ script.on_internal_event(Defines.InternalEvents_CONSTRUCT_PROJECTILE_FACTORY, fu
     weaponTable.shots = 0
     weaponTable.volleys = 0
     weaponTable.origNumShots = weapon.numShots
+    weaponTable.blueprintName = weapon.blueprint.name
+    if weapon.iShipId == 0 then
+        savePlayerWeapon(weapon)
+    end
 end)
 
 local function checkModuleStatus(weaponTable)
@@ -194,7 +309,7 @@ local function checkModuleStatus(weaponTable)
     weaponTable.attribute = hasAttribute
 end
 
-local function attachModule(weapon, moduleLower)
+function attachModule(weapon, moduleLower)
     local moduleFunctions = MODULES[moduleLower]
     if not moduleFunctions then
         return
@@ -210,9 +325,10 @@ local function attachModule(weapon, moduleLower)
     if attachFunction then
         attachFunction(weapon)
     end
+    persistAttachment(weapon, moduleLower)
 end
 
-local function removeModule(weapon, moduleLower)
+function removeModule(weapon, moduleLower)
     local moduleFunctions = MODULES[moduleLower]
     if not moduleFunctions then
         return
@@ -224,6 +340,7 @@ local function removeModule(weapon, moduleLower)
     if removeFunction then
         removeFunction(weapon)
     end
+    removeSavedAttachment(weapon, moduleLower)
 end
 
 local emptyReq = Hyperspace.ChoiceReq()
